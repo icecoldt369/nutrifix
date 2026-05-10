@@ -1,0 +1,131 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  /* ── NutriFix palette ─────────────────────────────────────────── */
+  --green:          #1f3b2f;
+  --green-mid:      #2d5440;
+  --green-light:    #4ade80;
+  --green-faint:    rgba(31, 59, 47, 0.07);
+  --green-border:   rgba(31, 59, 47, 0.18);
+
+  --cream:          #fdfcf7;
+  --cream-dark:     #f4f3ee;
+
+  /* ── Semantic tokens ──────────────────────────────────────────── */
+  --bg:             var(--cream);
+  --surface:        #ffffff;
+  --surface-hover:  rgba(31, 59, 47, 0.04);
+  --border:         rgba(0, 0, 0, 0.08);
+  --border-md:      rgba(0, 0, 0, 0.13);
+  --border-strong:  rgba(0, 0, 0, 0.22);
+
+  --text-primary:   #111827;
+  --text-secondary: #374151;
+  --text-muted:     #9ca3af;
+
+  --accent:         var(--green);
+  --accent-dark:    var(--green-mid);
+  --accent-light:   var(--green-faint);
+  --accent-border:  var(--green-border);
+
+  --warn:           #d97706;
+  --warn-bg:        rgba(217, 119, 6, 0.08);
+  --danger:         #dc2626;
+  --danger-bg:      rgba(220, 38, 38, 0.06);
+  --success:        #059669;
+  --success-bg:     rgba(5, 150, 105, 0.07);
+
+  /* ── Layout safe areas ────────────────────────────────────────── */
+  --nav-h:          62px;
+  --safe-b:         max(10px, env(safe-area-inset-bottom));
+  --safe-t:         max(0px, env(safe-area-inset-top));
+
+  /* Recharts area fill */
+  --nutrition-calories-fill-start: rgba(31, 59, 47, 0.30);
+  --nutrition-calories-fill-end:   rgba(31, 59, 47, 0);
+}
+
+html, body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background: var(--bg);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  min-height: 100dvh;
+  overscroll-behavior: none;
+}
+
+#root {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+input, select, textarea, button { font-family: inherit; }
+input[type="range"] { accent-color: var(--accent); }
+input[type="date"]  { color-scheme: light; }
+
+/* ── Scrollbar ─────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 3px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.12); border-radius: 2px; }
+
+/* ── Keyframes ─────────────────────────────────────────────────── */
+@keyframes spin    { to { transform: rotate(360deg); } }
+@keyframes fadeUp  { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes fadeIn  { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pulse   { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+/* ── Brand font helper ─────────────────────────────────────────── */
+.brand { font-family: 'Instrument Serif', Georgia, serif; font-style: italic; }
+
+/* ── NutriFix page shell ───────────────────────────────────────── */
+.page-shell {
+  min-height: 100dvh;
+  background: var(--cream);
+  padding-bottom: calc(var(--nav-h) + var(--safe-b));
+}
+
+/* ── Card ──────────────────────────────────────────────────────── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+}
+
+/* ── Pill badge ────────────────────────────────────────────────── */
+.badge-green {
+  display: inline-block;
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid rgba(5,150,105,0.2);
+  font-size: 11px; font-weight: 600;
+  padding: 3px 10px; border-radius: 20px;
+}
+.badge-warn {
+  display: inline-block;
+  background: var(--warn-bg); color: var(--warn);
+  font-size: 11px; font-weight: 600;
+  padding: 3px 10px; border-radius: 20px;
+}
+
+/* ── Spinner ───────────────────────────────────────────────────── */
+.spinner {
+  width: 18px; height: 18px; border-radius: 50%;
+  border: 2.5px solid var(--border);
+  border-top-color: var(--accent);
+  animation: spin 0.65s linear infinite;
+  flex-shrink: 0;
+}
+.spinner-sm { width: 13px; height: 13px; border-width: 2px; }
+
+/* ── Error banner ──────────────────────────────────────────────── */
+.error-banner {
+  background: var(--danger-bg);
+  border-left: 3px solid var(--danger);
+  color: #991b1b;
+  padding: 12px 14px; font-size: 13px;
+  border-radius: 0 10px 10px 0; margin: 12px 0;
+}

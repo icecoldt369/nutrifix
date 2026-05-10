@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>NutriFix</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js" defer></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --green: #1f3b2f;
+      --green-light: #4ade80;
+      --cream: #fdfcf7;
+      --surface: #fff;
+      --border: #e5e7eb;
+      --text: #111827;
+      --muted: #9ca3af;
+      --danger: #ef4444;
+      --warn: #d97706;
+      --success: #059669;
+      --nav-h: 62px;
+      --safe-b: max(8px, env(safe-area-inset-bottom));
+    }
+    html, body { height: 100%; height: 100dvh; overflow: hidden; background: var(--cream); font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif; color: var(--text); }
+
+    /* ── Layout ─────────────────────────────────────────────────────────── */
+    #app { display: flex; flex-direction: column; height: 100dvh; }
+    .panel { flex: 1; min-height: 0; display: none; flex-direction: column; overflow: hidden; }
+    .panel.active { display: flex; }
+
+    /* ── Bottom nav ─────────────────────────────────────────────────────── */
+    .bottom-nav {
+      display: flex; flex-shrink: 0;
+      background: rgba(255,255,255,0.92);
+      backdrop-filter: blur(12px) saturate(180%);
+      -webkit-backdrop-filter: blur(12px) saturate(180%);
+      border-top: 1px solid var(--border);
+      padding-bottom: var(--safe-b);
+    }
+    .nav-btn {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 3px; padding: 8px 4px; cursor: pointer; border: none; background: none;
+      color: var(--muted); font-size: 10px; font-weight: 500; letter-spacing: 0.2px;
+      transition: color 0.15s;
+    }
+    .nav-btn.active { color: var(--green); }
+    .nav-btn svg { width: 22px; height: 22px; }
+    .nav-btn .dot {
+      width: 4px; height: 4px; border-radius: 50%; background: var(--green);
+      margin-top: -1px; opacity: 0; transition: opacity 0.15s;
+    }
+    .nav-btn.active .dot { opacity: 1; }
+
+    /* ── Toolbar ─────────────────────────────────────────────────────────── */
+    .toolbar {
+      background: var(--green); color: #fff; padding: 14px 16px 12px;
+      display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+      padding-top: max(14px, env(safe-area-inset-top));
+    }
+    .toolbar h2 { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+    .toolbar-sub { font-size: 13px; opacity: 0.7; margin-top: 2px; }
+
+    /* ── Home tab (NutriFix iframe) ─────────────────────────────────────── */
+    #panel-home iframe { flex: 1; border: none; width: 100%; height: 100%; }
+
+    /* ── Scan tab ───────────────────────────────────────────────────────── */
+    .mode-pills {
+      display: flex; background: rgba(255,255,255,0.15); border-radius: 10px;
+      padding: 3px; margin-left: auto;
+    }
+    .mode-pill {
+      padding: 5px 14px; border: none; background: none; color: rgba(255,255,255,0.75);
+      font-size: 13px; font-weight: 500; border-radius: 8px; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .mode-pill.active { background: #fff; color: var(--green); font-weight: 700; }
+
+    #barcode-view, #photo-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+    /* html5-qrcode overrides */
+    #qr-region { flex: 1; overflow: hidden; background: #000; position: relative; }
+    #qr-region > div { height: 100% !important; }
+
+    .scan-sheet {
+      background: var(--surface); border-radius: 20px 20px 0 0;
+      padding: 16px 20px; flex-shrink: 0; max-height: 60%;
+      overflow-y: auto; box-shadow: 0 -4px 24px rgba(0,0,0,0.1);
+    }
+    .scan-sheet.hidden { display: none; }
+
+    .product-card { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 16px; }
+    .product-thumb {
+      width: 70px; height: 70px; border-radius: 12px; object-fit: cover;
+      background: #f3f4f6; flex-shrink: 0; border: 1px solid var(--border);
+    }
+    .product-name { font-size: 16px; font-weight: 700; line-height: 1.3; }
+    .product-brand { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .product-badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .badge {
+      font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 20px;
+      background: #f0fdf4; color: var(--success);
+    }
+    .badge.vegan { background: #ecfdf5; color: #047857; }
+
+    .nutrition-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 14px; }
+    .nut-cell {
+      background: #f9fafb; border-radius: 10px; padding: 10px 4px; text-align: center;
+    }
+    .nut-val { font-size: 15px; font-weight: 800; color: var(--green); }
+    .nut-lbl { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.3px; margin-top: 2px; }
+
+    .photo-drop {
+      flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 20px; padding: 32px 24px; background: var(--cream);
+    }
+    .photo-drop-icon { width: 80px; height: 80px; background: #e8f5e9; border-radius: 24px; display: flex; align-items: center; justify-content: center; }
+    .photo-drop-icon svg { width: 40px; height: 40px; color: var(--green); }
+    .photo-drop h3 { font-size: 18px; font-weight: 700; text-align: center; }
+    .photo-drop p { font-size: 14px; color: var(--muted); text-align: center; line-height: 1.5; }
+    .photo-drop-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 280px; }
+
+    /* ── Nearby tab ─────────────────────────────────────────────────────── */
+    .filter-row { display: flex; gap: 8px; padding: 4px 0 0; }
+    .chip {
+      padding: 6px 14px; border: 1.5px solid rgba(255,255,255,0.35); background: none;
+      color: rgba(255,255,255,0.8); font-size: 13px; border-radius: 20px; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip.active { background: #fff; color: var(--green); border-color: #fff; font-weight: 700; }
+
+    #map-container { flex: 1; position: relative; min-height: 0; }
+    #map { position: absolute; inset: 0; }
+
+    .places-sheet {
+      position: absolute; bottom: 0; left: 0; right: 0; z-index: 500;
+      background: var(--surface); border-radius: 20px 20px 0 0;
+      box-shadow: 0 -4px 24px rgba(0,0,0,0.12);
+      max-height: 52%; display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+    .sheet-handle-row { padding: 10px 16px 4px; flex-shrink: 0; text-align: center; }
+    .sheet-handle { width: 36px; height: 4px; background: var(--border); border-radius: 2px; display: inline-block; }
+    .places-scroll { overflow-y: auto; flex: 1; padding: 0 16px 8px; }
+
+    .place-row {
+      display: flex; align-items: center; gap: 12px; padding: 12px 0;
+      border-bottom: 1px solid #f3f4f6; cursor: pointer;
+    }
+    .place-row:last-child { border-bottom: none; }
+    .place-emoji { width: 44px; height: 44px; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 22px; flex-shrink: 0; }
+    .place-emoji.vegetarian { background: #f0fdf4; }
+    .place-emoji.supermarket { background: #fef3c7; }
+    .place-row-info { flex: 1; min-width: 0; }
+    .place-row-name { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .place-row-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .place-dist { font-size: 12px; font-weight: 700; color: var(--green); flex-shrink: 0; }
+
+    .ai-card {
+      margin: 8px 0 12px; padding: 14px; border-radius: 14px;
+      background: linear-gradient(135deg, #f0fdf4, #ecfdf5);
+      border: 1px solid #bbf7d0;
+    }
+    .ai-label { font-size: 10px; font-weight: 800; color: var(--success); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 5px; }
+    .ai-text { font-size: 13px; color: var(--green); line-height: 1.5; }
+
+    /* ── Shared ─────────────────────────────────────────────────────────── */
+    .empty-state {
+      flex: 1; display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 14px; padding: 40px 24px; text-align: center; color: var(--muted);
+    }
+    .empty-state svg { width: 52px; height: 52px; opacity: 0.35; }
+    .empty-state h3 { font-size: 16px; font-weight: 600; color: var(--text); }
+    .empty-state p { font-size: 14px; line-height: 1.5; }
+
+    .btn-primary {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      background: var(--green); color: #fff; border: none; border-radius: 14px;
+      padding: 15px 24px; font-size: 16px; font-weight: 700; cursor: pointer;
+      width: 100%; transition: opacity 0.15s;
+    }
+    .btn-primary:active { opacity: 0.85; }
+    .btn-primary svg { width: 18px; height: 18px; }
+    .btn-outline {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      background: none; color: var(--green); border: 2px solid var(--green);
+      border-radius: 14px; padding: 13px 24px; font-size: 16px; font-weight: 700;
+      cursor: pointer; width: 100%;
+    }
+
+    .loading {
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      padding: 28px; color: var(--muted); font-size: 14px;
+    }
+    .spinner {
+      width: 20px; height: 20px; border: 2.5px solid var(--border);
+      border-top-color: var(--green); border-radius: 50%;
+      animation: spin 0.65s linear infinite; flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .error-banner {
+      background: #fef2f2; border-left: 3px solid var(--danger);
+      color: #b91c1c; padding: 12px 14px; font-size: 14px;
+      border-radius: 0 10px 10px 0; margin: 12px 0;
+    }
+
+    .shelf-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 0; border-bottom: 1px solid #f3f4f6;
+    }
+    .shelf-item:last-child { border-bottom: none; }
+    .shelf-item-name { font-weight: 600; font-size: 14px; }
+    .shelf-item-note { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .score-pill { font-size: 13px; font-weight: 800; padding: 4px 10px; border-radius: 20px; }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ═══ Home panel (NutriFix bundle iframe) ═══════════════════════════════ -->
+  <div class="panel active" id="panel-home">
+    <iframe src="/nutrifix-bundle" title="NutriFix" allow="camera;microphone;geolocation"></iframe>
+  </div>
+
+  <!-- ═══ Scan panel ════════════════════════════════════════════════════════ -->
+  <div class="panel" id="panel-scan">
+    <div class="toolbar">
+      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" width="22" height="22">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/>
+      </svg>
+      <div>
+        <h2>Scanner</h2>
+        <div class="toolbar-sub">Barcode or photo AI analysis</div>
+      </div>
+      <div class="mode-pills">
+        <button class="mode-pill active" id="pill-barcode">Barcode</button>
+        <button class="mode-pill" id="pill-photo">Photo</button>
+      </div>
+    </div>
+
+    <!-- Barcode mode -->
+    <div id="barcode-view">
+      <div id="qr-region"></div>
+      <div class="scan-sheet hidden" id="barcode-result"></div>
+    </div>
+
+    <!-- Photo / shelf mode -->
+    <div id="photo-view" style="display:none">
+      <div class="photo-drop" id="photo-drop">
+        <div class="photo-drop-icon">
+          <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/>
+            <circle cx="12" cy="13" r="3"/>
+          </svg>
+        </div>
+        <h3>Scan your fridge or shelf</h3>
+        <p>Take a photo to get AI nutritional analysis, health scores, and personalized picks</p>
+        <div class="photo-drop-actions">
+          <button class="btn-primary" id="btn-camera">
+            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3"/></svg>
+            Take Photo
+          </button>
+          <button class="btn-outline" id="btn-gallery">Choose from Gallery</button>
+        </div>
+        <input type="file" id="shelf-camera" accept="image/*" capture="environment" style="display:none">
+        <input type="file" id="shelf-gallery" accept="image/*" style="display:none">
+      </div>
+      <div class="scan-sheet hidden" id="photo-result"></div>
+    </div>
+  </div>
+
+  <!-- ═══ Nearby panel ══════════════════════════════════════════════════════ -->
+  <div class="panel" id="panel-nearby">
+    <div class="toolbar">
+      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" width="22" height="22">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+      </svg>
+      <div>
+        <h2>Nearby</h2>
+        <div class="toolbar-sub">Veggie restaurants &amp; stores</div>
+      </div>
+    </div>
+    <div class="toolbar" style="padding-top:0; padding-bottom:12px;">
+      <div class="filter-row">
+        <button class="chip active" data-filter="all">All</button>
+        <button class="chip" data-filter="vegetarian">🌿 Veggie</button>
+        <button class="chip" data-filter="supermarket">🛒 Stores</button>
+      </div>
+    </div>
+
+    <!-- Empty / loading state -->
+    <div class="empty-state" id="nearby-empty">
+      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+      </svg>
+      <h3>Discover nearby spots</h3>
+      <p>Find vegetarian restaurants and grocery stores around you, powered by OpenStreetMap</p>
+      <button class="btn-primary" id="btn-find-nearby" style="max-width:240px">
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        Find Places
+      </button>
+    </div>
+
+    <!-- Map + sheet (hidden until places load) -->
+    <div id="map-container" style="display:none; flex:1; position:relative; min-height:0;">
+      <div id="map"></div>
+      <div class="places-sheet">
+        <div class="sheet-handle-row"><span class="sheet-handle"></span></div>
+        <div class="places-scroll">
+          <div id="ai-insight-slot"></div>
+          <div id="places-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Bottom navigation ════════════════════════════════════════════════ -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="home">
+      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 00-1-1H8a1 1 0 00-1 1v4a1 1 0 001 1m6 0h-6"/>
+      </svg>
+      NutriFix
+      <div class="dot"></div>
+    </button>
+    <button class="nav-btn" data-tab="scan">
+      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 12h10"/>
+      </svg>
+      Scan
+      <div class="dot"></div>
+    </button>
+    <button class="nav-btn" data-tab="nearby">
+      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+      </svg>
+      Nearby
+      <div class="dot"></div>
+    </button>
+  </nav>
+</div>
+
+<script>
+// ─── Tab routing ──────────────────────────────────────────────────────────────
+const navBtns  = document.querySelectorAll('.nav-btn');
+const panels   = document.querySelectorAll('.panel');
+
+navBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    const tab = btn.dataset.tab;
+    navBtns.forEach(b => b.classList.toggle('active', b === btn));
+    panels.forEach(p => p.classList.toggle('active', p.id === `panel-${tab}`));
+    if (tab === 'scan')   initBarcodeScanner();
+    if (tab === 'nearby') initNearby();
+  });
+});
+
+// ─── Scan: mode toggle ────────────────────────────────────────────────────────
+document.getElementById('pill-barcode').addEventListener('click', () => {
+  document.getElementById('pill-barcode').classList.add('active');
+  document.getElementById('pill-photo').classList.remove('active');
+  document.getElementById('barcode-view').style.display = '';
+  document.getElementById('photo-view').style.display = 'none';
+  initBarcodeScanner();
+});
+document.getElementById('pill-photo').addEventListener('click', () => {
+  document.getElementById('pill-photo').classList.add('active');
+  document.getElementById('pill-barcode').classList.remove('active');
+  document.getElementById('photo-view').style.display = '';
+  document.getElementById('barcode-view').style.display = 'none';
+  stopBarcodeScanner();
+});
+
+// ─── Barcode scanner ──────────────────────────────────────────────────────────
+let qrScanner = null;
+let scannerRunning = false;
+
+function initBarcodeScanner() {
+  if (scannerRunning || document.getElementById('barcode-view').style.display === 'none') return;
+  if (typeof Html5Qrcode === 'undefined') {
+    setTimeout(initBarcodeScanner, 300);
+    return;
+  }
+  scannerRunning = true;
+  document.getElementById('barcode-result').classList.add('hidden');
+  try {
+    qrScanner = new Html5Qrcode('qr-region');
+    qrScanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: { width: 260, height: 140 }, aspectRatio: 1.78 },
+      onBarcodeFound,
+      () => {}
+    ).catch(e => {
+      scannerRunning = false;
+      showBarcodeError(e.message || 'Camera access denied');
+    });
+  } catch (e) {
+    scannerRunning = false;
+    showBarcodeError(e.message);
+  }
+}
+
+function stopBarcodeScanner() {
+  if (qrScanner) { qrScanner.stop().catch(() => {}); qrScanner = null; }
+  scannerRunning = false;
+}
+
+async function onBarcodeFound(code) {
+  stopBarcodeScanner();
+  const el = document.getElementById('barcode-result');
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="loading"><div class="spinner"></div>Looking up barcode ${code}…</div>`;
+  try {
+    const res  = await fetch(`/api/openfood/barcode/${encodeURIComponent(code)}`);
+    const json = await res.json();
+    if (!json.product) {
+      el.innerHTML = `<div class="error-banner">No product found for barcode <b>${code}</b>.</div>
+        ${scanAgainBtn()}`;
+      return;
+    }
+    renderProduct(el, json.product);
+  } catch (e) {
+    el.innerHTML = `<div class="error-banner">${e.message}</div>${scanAgainBtn()}`;
+  }
+}
+
+function showBarcodeError(msg) {
+  const el = document.getElementById('barcode-result');
+  el.classList.remove('hidden');
+  el.innerHTML = `<div class="error-banner">${msg}</div>`;
+}
+
+function scanAgainBtn(label = 'Scan Again') {
+  return `<button class="btn-primary" style="margin-top:14px" onclick="restartBarcode()">${label}</button>`;
+}
+window.restartBarcode = function() {
+  document.getElementById('barcode-result').classList.add('hidden');
+  initBarcodeScanner();
+};
+
+function renderProduct(el, p) {
+  const n = p.nutrition || {};
+  const badges = [
+    p.isVegan      ? '<span class="badge vegan">Vegan</span>' : '',
+    p.isVegetarian ? '<span class="badge">Vegetarian</span>' : '',
+  ].filter(Boolean).join('');
+  el.innerHTML = `
+    <div class="product-card">
+      ${p.imageUrl ? `<img class="product-thumb" src="${p.imageUrl}" alt="" onerror="this.style.display='none'">` : ''}
+      <div>
+        <div class="product-name">${p.name}</div>
+        ${p.brand ? `<div class="product-brand">${p.brand}</div>` : ''}
+        ${badges ? `<div class="product-badges">${badges}</div>` : ''}
+      </div>
+    </div>
+    <div class="nutrition-grid">
+      ${nutCell(n.calories,  'kcal')}
+      ${nutCell(n.protein + 'g', 'Protein')}
+      ${nutCell(n.carbs   + 'g', 'Carbs')}
+      ${nutCell(n.fat     + 'g', 'Fat')}
+      ${nutCell(n.fiber   + 'g', 'Fibre')}
+    </div>
+    ${p.allergens?.length ? `<div style="font-size:13px;color:#92400e;background:#fef3c7;border-radius:10px;padding:10px 12px;margin-bottom:14px">⚠️ Contains: ${p.allergens.join(', ')}</div>` : ''}
+    <p style="font-size:12px;color:var(--muted);margin-bottom:12px">Per 100 g · ${p.servingSize}${p.servingUnit} serving</p>
+    ${scanAgainBtn()}
+  `;
+}
+
+function nutCell(val, lbl) {
+  return `<div class="nut-cell"><div class="nut-val">${val ?? '–'}</div><div class="nut-lbl">${lbl}</div></div>`;
+}
+
+// ─── Photo / shelf scan ───────────────────────────────────────────────────────
+document.getElementById('btn-camera').addEventListener('click', () =>
+  document.getElementById('shelf-camera').click());
+document.getElementById('btn-gallery').addEventListener('click', () =>
+  document.getElementById('shelf-gallery').click());
+
+['shelf-camera', 'shelf-gallery'].forEach(id => {
+  document.getElementById(id).addEventListener('change', e => handlePhotoFile(e.target.files[0]));
+});
+
+async function handlePhotoFile(file) {
+  if (!file) return;
+  const drop = document.getElementById('photo-drop');
+  const result = document.getElementById('photo-result');
+  drop.style.display = 'none';
+  result.classList.remove('hidden');
+  result.innerHTML = `<div class="loading"><div class="spinner"></div>Analysing with AI…</div>`;
+  try {
+    const base64 = await toBase64(file);
+    const mime   = file.type || 'image/jpeg';
+    const res    = await fetch('/api/meal-advisor/shelf', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base64, mime }),
+    });
+    const a = await res.json();
+    if (a.error) throw new Error(a.error);
+    renderShelfAnalysis(result, a);
+  } catch (e) {
+    result.innerHTML = `<div class="error-banner">${e.message}</div>
+      <button class="btn-primary" style="margin-top:14px" onclick="resetPhotoScan()">Try Again</button>`;
+  }
+}
+
+function resetPhotoScan() {
+  document.getElementById('photo-drop').style.display = '';
+  document.getElementById('photo-result').classList.add('hidden');
+  document.getElementById('shelf-camera').value = '';
+  document.getElementById('shelf-gallery').value = '';
+}
+window.resetPhotoScan = resetPhotoScan;
+
+function renderShelfAnalysis(el, a) {
+  const score   = a.overallHealthScore ?? 0;
+  const items   = (a.items || []).map(i => `
+    <div class="shelf-item">
+      <div>
+        <div class="shelf-item-name">${i.name}</div>
+        <div class="shelf-item-note">${i.category} · ${i.compatibilityNote}</div>
+      </div>
+      <span class="score-pill" style="color:${scoreColor(i.healthScore)};background:${scoreBg(i.healthScore)}">${i.healthScore}/10</span>
+    </div>`).join('');
+  const picks = (a.recommendedPickup || []).map(n =>
+    `<span style="display:inline-block;background:#f0fdf4;color:var(--green);border:1px solid #bbf7d0;border-radius:20px;padding:5px 13px;font-size:13px;margin:3px;font-weight:600">${n}</span>`
+  ).join('');
+  el.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <h3 style="font-size:18px;font-weight:800">Shelf Analysis</h3>
+      <span class="score-pill" style="font-size:20px;color:${scoreColor(score)};background:${scoreBg(score)};padding:6px 14px">${score}/10</span>
+    </div>
+    <div class="ai-card">
+      <div class="ai-label">✦ AI Summary</div>
+      <div class="ai-text">${a.summary}</div>
+    </div>
+    ${picks ? `<div style="margin-bottom:14px"><div style="font-size:11px;font-weight:800;color:var(--success);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:6px">Best Picks</div>${picks}</div>` : ''}
+    ${items}
+    <button class="btn-primary" style="margin-top:18px" onclick="resetPhotoScan()">Scan Another</button>
+  `;
+}
+
+function scoreColor(s) {
+  return s >= 7 ? '#047857' : s >= 4 ? '#92400e' : '#991b1b';
+}
+function scoreBg(s) {
+  return s >= 7 ? '#f0fdf4'  : s >= 4 ? '#fef3c7'  : '#fef2f2';
+}
+
+function toBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload  = () => resolve(r.result.split(',')[1]);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+// ─── Nearby ───────────────────────────────────────────────────────────────────
+let leafletMap   = null;
+let mapMarkers   = [];
+let allPlaces    = [];
+let activeFilter = 'all';
+let nearbyInited = false;
+
+function initNearby() {
+  if (nearbyInited) return;
+  nearbyInited = true;
+  // nothing auto-triggers; user presses Find
+}
+
+document.getElementById('btn-find-nearby').addEventListener('click', findNearby);
+
+document.querySelectorAll('.chip').forEach(chip => {
+  chip.addEventListener('click', () => {
+    document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    activeFilter = chip.dataset.filter;
+    renderPlaces();
+  });
+});
+
+async function findNearby() {
+  const emptyEl = document.getElementById('nearby-empty');
+  emptyEl.innerHTML = `<div class="loading"><div class="spinner"></div>Getting your location…</div>`;
+  emptyEl.style.display = '';
+  document.getElementById('map-container').style.display = 'none';
+
+  let coords;
+  try {
+    coords = await getCoords();
+  } catch (e) {
+    emptyEl.innerHTML = `<div class="error-banner">${e.message}</div>
+      <button class="btn-primary" style="max-width:240px;margin-top:14px" onclick="findNearby()">Retry</button>`;
+    return;
+  }
+
+  emptyEl.innerHTML = `<div class="loading"><div class="spinner"></div>Searching nearby places…</div>`;
+
+  // Show map
+  document.getElementById('map-container').style.display = '';
+  emptyEl.style.display = 'none';
+
+  if (!leafletMap) {
+    if (typeof L === 'undefined') { await waitForLeaflet(); }
+    leafletMap = L.map('map', { zoomControl: false }).setView([coords.lat, coords.lon], 15);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© <a href="https://openstreetmap.org">OpenStreetMap</a>'
+    }).addTo(leafletMap);
+    L.control.zoom({ position: 'topright' }).addTo(leafletMap);
+  } else {
+    leafletMap.setView([coords.lat, coords.lon], 15);
+  }
+
+  L.circleMarker([coords.lat, coords.lon], {
+    radius: 9, color: '#fff', weight: 2,
+    fillColor: '#4ade80', fillOpacity: 1
+  }).addTo(leafletMap).bindPopup('You are here');
+
+  try {
+    const res    = await fetch('/api/osm/places', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: coords.lat, lon: coords.lon }),
+    });
+    const json   = await res.json();
+    allPlaces    = json.places || [];
+    renderPlaces();
+    runMapAgent(allPlaces, coords);
+  } catch (e) {
+    document.getElementById('places-list').innerHTML = `<div class="error-banner">${e.message}</div>`;
+  }
+}
+
+function renderPlaces() {
+  const filtered = allPlaces.filter(p =>
+    activeFilter === 'all' || p.category === activeFilter
+  );
+  mapMarkers.forEach(m => m.remove());
+  mapMarkers = [];
+
+  const list = document.getElementById('places-list');
+  if (!filtered.length) {
+    list.innerHTML = `<p style="text-align:center;color:var(--muted);padding:24px 0">No ${activeFilter === 'all' ? '' : activeFilter + ' '}places found nearby.</p>`;
+    return;
+  }
+
+  list.innerHTML = filtered.slice(0, 25).map((p, i) => `
+    <div class="place-row" onclick="focusPlace(${i})">
+      <div class="place-emoji ${p.category}">${p.category === 'vegetarian' ? '🌿' : '🛒'}</div>
+      <div class="place-row-info">
+        <div class="place-row-name">${p.name}</div>
+        <div class="place-row-sub">${p.category === 'vegetarian' ? 'Vegetarian' : 'Store'}${p.address ? ' · ' + p.address : ''}</div>
+      </div>
+      ${p.distanceM != null ? `<div class="place-dist">${fmtDist(p.distanceM)}</div>` : ''}
+    </div>`).join('');
+
+  filtered.slice(0, 25).forEach((p, idx) => {
+    const icon = L.divIcon({
+      html: `<div style="background:${p.category==='vegetarian'?'#1f3b2f':'#d97706'};color:#fff;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:17px;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.28)">${p.category==='vegetarian'?'🌿':'🛒'}</div>`,
+      iconSize: [34, 34], iconAnchor: [17, 17], className: '',
+    });
+    const m = L.marker([p.lat, p.lon], { icon })
+      .addTo(leafletMap)
+      .bindPopup(`<b>${p.name}</b>${p.address ? '<br><span style="font-size:12px;color:#666">' + p.address + '</span>' : ''}`);
+    mapMarkers.push(m);
+    window[`__place_${idx}`] = { marker: m, place: p };
+  });
+}
+
+window.focusPlace = function(i) {
+  const d = window[`__place_${i}`];
+  if (!d) return;
+  leafletMap.setView([d.place.lat, d.place.lon], 17, { animate: true });
+  d.marker.openPopup();
+};
+
+async function runMapAgent(places, _coords) {
+  const slot = document.getElementById('ai-insight-slot');
+  if (!places.length) return;
+  try {
+    const googleShapedPlaces = places.slice(0, 20).map(p => ({
+      id:       p.id,
+      name:     p.name,
+      category: p.category,
+      lat:      p.lat,
+      lng:      p.lon,
+      address:  p.address || '',
+      placeUrl: p.website || '',
+      distanceM: p.distanceM,
+    }));
+    const res  = await fetch('/api/map-agent/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ places: googleShapedPlaces }),
+    });
+    const rec = await res.json();
+    if (rec.insight) {
+      slot.innerHTML = `
+        <div class="ai-card">
+          <div class="ai-label">✦ AI Pick</div>
+          <div class="ai-text">${rec.insight}</div>
+          ${rec.topVegSpot ? `<div style="margin-top:8px;font-size:13px"><b>Best veggie spot:</b> ${rec.topVegSpot.name} — ${rec.topVegSpot.reason}</div>` : ''}
+          ${rec.topSupermarket ? `<div style="margin-top:4px;font-size:13px"><b>Best store:</b> ${rec.topSupermarket.name} — ${rec.topSupermarket.reason}</div>` : ''}
+        </div>`;
+    }
+  } catch (_) { /* AI insight is non-critical */ }
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+function getCoords() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) {
+      ipCoords().then(resolve).catch(reject);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      p  => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
+      () => ipCoords().then(resolve).catch(reject),
+      { timeout: 7000, maximumAge: 60000 }
+    );
+  });
+}
+
+async function ipCoords() {
+  const r = await fetch('https://ipapi.co/json/');
+  const d = await r.json();
+  if (!d.latitude) throw new Error('Could not determine your location.');
+  return { lat: d.latitude, lon: d.longitude };
+}
+
+function fmtDist(m) {
+  return m < 1000 ? m + ' m' : (m / 1000).toFixed(1) + ' km';
+}
+
+function waitForLeaflet() {
+  return new Promise(resolve => {
+    const check = () => (typeof L !== 'undefined' ? resolve() : setTimeout(check, 100));
+    check();
+  });
+}
+</script>
+</body>
+</html>
